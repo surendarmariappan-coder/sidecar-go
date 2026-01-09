@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sidecar-config
+  namespace: default
+data:
+  monitoring-api-url: "http://your-api-endpoint/check"
+  download-api-url: "http://your-api-endpoint/download"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sidecar-deployment
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sidecar
+  template:
+    metadata:
+      labels:
+        app: sidecar
+    spec:
+      containers:
+      - name: sidecar
+        image: your-registry/sidecar:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: MONITORING_API_URL
+          valueFrom:
+            configMapKeyRef:
+              name: sidecar-config
+              key: monitoring-api-url
+        - name: DOWNLOAD_API_URL
+          valueFrom:
+            configMapKeyRef:
+              name: sidecar-config
+              key: download-api-url
+        volumeMounts:
+        - name: secrets
+          mountPath: /mnt/secrets
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+      volumes:
+      - name: secrets
+        emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sidecar-service
+  namespace: default
+spec:
+  selector:
+    app: sidecar
+  type: ClusterIP
+  ports:
+  - protocol: TCP
+    port: 3000
+    targetPort: 3000
+
