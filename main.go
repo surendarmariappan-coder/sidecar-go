@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/gofiber/fiber/v2"
 	"github.com/robfig/cron/v3"
 )
 
@@ -133,25 +132,46 @@ func initScheduler() (*cron.Cron, error) {
 	return c, nil
 }
 
-// setupFiberRoutes sets up Fiber HTTP routes
-func setupFiberRoutes(app *fiber.App) {
+// setupHTTPRoutes sets up HTTP routes using net/http
+func setupHTTPRoutes() *http.ServeMux {
+	mux := http.NewServeMux()
+
 	// Health check endpoint
-	app.Get("/health", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{"status": "healthy"})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"status":"healthy"}`)
 	})
 
 	// Manual trigger endpoint
-	app.Post("/trigger-check", func(c *fiber.Ctx) error {
+	mux.HandleFunc("/trigger-check", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		go CheckVersionAndDownload()
-		return c.JSON(fiber.Map{"message": "Version check triggered"})
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"message":"Version check triggered"}`)
 	})
 
 	// Get cached versions
-	app.Get("/cached-versions", func(c *fiber.Ctx) error {
+	mux.HandleFunc("/cached-versions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		versionCache.mu.RLock()
 		defer versionCache.mu.RUnlock()
-		return c.JSON(versionCache.versions)
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(versionCache.versions); err != nil {
+			fmt.Printf("Error encoding response: %v\n", err)
+		}
 	})
+
+	return mux
 }
 
 func main() {
@@ -163,15 +183,12 @@ func main() {
 	}
 	defer scheduler.Stop()
 
-	// Initialize Fiber app
-	app := fiber.New()
-
-	// Setup routes
-	setupFiberRoutes(app)
+	// Setup HTTP routes
+	mux := setupHTTPRoutes()
 
 	// Start server on port 3000
-	fmt.Println("Starting Fiber server on port 3000")
-	if err := app.Listen(":3000"); err != nil {
+	fmt.Println("Starting HTTP server on port 3000")
+	if err := http.ListenAndServe(":3000", mux); err != nil {
 		fmt.Printf("Error starting server: %v\n", err)
 		os.Exit(1)
 	}
